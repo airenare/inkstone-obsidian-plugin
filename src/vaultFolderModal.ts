@@ -17,6 +17,9 @@ export class VaultFolderModal extends FuzzySuggestModal<TFolder> {
   ) {
     super(app);
     this.setPlaceholder("Choose the site folder, or type to filter");
+    // SuggestModal shows only `limit` rows (100 by default), which cut the
+    // alphabetical tree off partway in large vaults. Show every folder.
+    this.limit = Number.MAX_SAFE_INTEGER;
   }
 
   getItems(): TFolder[] {
