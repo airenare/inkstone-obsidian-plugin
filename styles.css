@@ -16,6 +16,14 @@
   flex: 0 0 auto;
 }
 
+.inkstone-nav {
+  flex: 0 0 auto;
+}
+.inkstone-nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .inkstone-dot {
   width: 8px;
   height: 8px;

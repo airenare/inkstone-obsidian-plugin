@@ -6,6 +6,7 @@ import {
   ItemView,
   Menu,
   Notice,
+  setIcon,
   TFile,
   WorkspaceLeaf,
 } from "obsidian";
@@ -40,6 +41,8 @@ interface WebviewElement extends HTMLElement {
   getURL(): string;
   canGoBack(): boolean;
   goBack(): void;
+  canGoForward(): boolean;
+  goForward(): void;
 }
 
 interface NavEvent extends Event {
@@ -112,6 +115,10 @@ export class InkStonePreviewView extends ItemView {
   private navCount = 0;
   /** The server went down since the page loaded; reload once it is back. */
   private needsReload = false;
+  /** A back/forward click is loading; sync the editor when it lands. */
+  private historyNav = false;
+  private backBtn!: HTMLButtonElement;
+  private forwardBtn!: HTMLButtonElement;
 
   private activeFile: TFile | null = null;
   private missRefreshedFor: string | null = null;
@@ -535,6 +542,7 @@ export class InkStonePreviewView extends ItemView {
     wv.addEventListener("dom-ready", () => {
       if (this.webview !== wv) return;
       this.webviewReady = true;
+      this.updateNavButtons();
       // target="_blank" links and window.open() need help in a webview.
       wv.executeJavaScript(BLANK_LINK_SCRIPT).catch(() => undefined);
     });
@@ -553,6 +561,8 @@ export class InkStonePreviewView extends ItemView {
       const prev = this.currentUrl;
       this.currentUrl = ev.url;
       this.urlEl.value = displayUrl(ev.url);
+      this.historyNav = false;
+      this.updateNavButtons();
       if (!this.sameTarget(prev, ev.url)) this.openInEditor(ev.url);
     });
     wv.addEventListener("did-fail-load", (e) => {
@@ -585,12 +595,18 @@ export class InkStonePreviewView extends ItemView {
 
   private onDidNavigate(url: string, code: number, statusText: string): void {
     this.lastHttpCode = code;
+    this.updateNavButtons();
     if (this.baseUrl && originOf(url) !== originOf(this.baseUrl)) {
       if (this.webview?.canGoBack()) this.webview.goBack();
       return;
     }
     this.currentUrl = url;
     this.urlEl.value = displayUrl(url);
+    if (this.historyNav) {
+      // Back/forward fires no will-navigate; keep the editor in step.
+      this.historyNav = false;
+      this.openInEditor(url);
+    }
     const entry = this.map?.fileForUrl(url);
     this.setPrivateBadge(!!entry?.private);
 
@@ -731,6 +747,12 @@ export class InkStonePreviewView extends ItemView {
     root.addClass("inkstone-preview");
 
     const bar = root.createDiv({ cls: "inkstone-toolbar" });
+    this.backBtn = this.navButton(bar, "arrow-left", "Back", () =>
+      this.webview?.goBack(),
+    );
+    this.forwardBtn = this.navButton(bar, "arrow-right", "Forward", () =>
+      this.webview?.goForward(),
+    );
     this.dotEl = bar.createSpan({ cls: "inkstone-dot" });
     this.urlEl = bar.createEl("input", {
       cls: "inkstone-url",
@@ -783,6 +805,33 @@ export class InkStonePreviewView extends ItemView {
     this.stageEl = root.createDiv({ cls: "inkstone-stage" });
     this.panelEl = this.stageEl.createDiv({ cls: "inkstone-panel" });
     this.panelEl.hide();
+  }
+
+  private navButton(
+    bar: HTMLElement,
+    icon: string,
+    label: string,
+    go: () => void,
+  ): HTMLButtonElement {
+    const btn = bar.createEl("button", {
+      cls: "inkstone-nav clickable-icon",
+      attr: { "aria-label": label, title: label },
+    });
+    setIcon(btn, icon);
+    btn.disabled = true;
+    btn.addEventListener("click", () => {
+      this.historyNav = true;
+      go();
+    });
+    return btn;
+  }
+
+  /** Enable Back/Forward only when the webview has history that way. */
+  private updateNavButtons(): void {
+    const wv = this.webview;
+    const ready = !!wv && this.webviewReady;
+    this.backBtn.disabled = !ready || !wv.canGoBack();
+    this.forwardBtn.disabled = !ready || !wv.canGoForward();
   }
 
   private updateDot(status: ServerStatus): void {
